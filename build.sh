@@ -1,3 +1,6 @@
+#!/usr/bin/env bash
+set -eo pipefail
+
 SECONDS=0 # builtin bash timer
 
 GREEN='\033[0;32m'
@@ -6,7 +9,7 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m'
 
-export DEVICE=r8q
+export DEVICE="${DEVICE:-r8q}"
 
 PREBUILT_MODE=0
 
@@ -26,16 +29,18 @@ for arg in "$@"; do
     esac
 done
 
-# ===== AnyKernel3 =====
+# ===== AnyKernel3 & KernelSU =====
 AK3_REPO="https://github.com/doubledashdot/AnyKernel3"
 AK3_BRANCH="$DEVICE-ksu"
+KSU_REPO="https://github.com/multi-forge/sKernelSU"
+KSU_BRANCH="fix/anon-inode-getfile-secure"
 
-ZIPNAME="aospksu-$(date '+%Y%m%d').zip"
+ZIPNAME="NightKernel-${DEVICE}-$(date '+%Y%m%d').zip"
 TC_DIR="$(pwd)/tc/clang"
 if [ "$PREBUILT_MODE" -eq 1 ]; then
-DEFCONFIG="vendor/kona-vanadium_defconfig vendor/samsung/$DEVICE.config vendor/extra/no-ksu.config"
+    DEFCONFIG="vendor/kona-vanadium_defconfig vendor/samsung/$DEVICE.config vendor/extra/no-ksu.config"
 else
-DEFCONFIG="vendor/kona-vanadium_defconfig vendor/samsung/$DEVICE.config vendor/extra/ksu.config"
+    DEFCONFIG="vendor/kona-vanadium_defconfig vendor/samsung/$DEVICE.config vendor/extra/ksu.config"
 fi
 
 OUT_DIR="$(pwd)/out"
@@ -45,12 +50,23 @@ PREBUILT_DIR="$OUT_DIR/prebuilt-kernel"
 
 if test -z "$(git rev-parse --show-cdup 2>/dev/null)" &&
    head=$(git rev-parse --verify HEAD 2>/dev/null); then
-    ZIPNAME="${ZIPNAME::-4}-$(echo $head | cut -c1-8)-$DEVICE.zip"
+    ZIPNAME="${ZIPNAME::-4}-$(echo "$head" | cut -c1-8).zip"
 fi
 
-rm -rf KernelSU
+cleanup_ksu_files() {
+    git restore drivers/Kconfig drivers/Makefile 2>/dev/null || true
+    rm -f drivers/kernelsu
+}
+trap cleanup_ksu_files EXIT
 
-curl -LSs "https://raw.githubusercontent.com/doubledashdot/sKernelSU/master/kernel/setup.sh" | bash -s master
+rm -rf KernelSU drivers/kernelsu
+if [ "$PREBUILT_MODE" -eq 0 ]; then
+    echo -e "${YELLOW}Cloning patched sKernelSU ($KSU_REPO @ $KSU_BRANCH)...${NC}"
+    git clone --depth=1 -b "$KSU_BRANCH" "$KSU_REPO" KernelSU
+    ln -sf "../KernelSU/kernel" "drivers/kernelsu"
+    grep -q "kernelsu" drivers/Makefile || printf "\nobj-\$(CONFIG_KSU) += kernelsu/\n" >> drivers/Makefile
+    grep -q 'source "drivers/kernelsu/Kconfig"' drivers/Kconfig || sed -i '/endmenu/i\source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+fi
 
 export PATH="$TC_DIR/bin:$PATH"
 
@@ -68,10 +84,13 @@ if ! [ -d "$TC_DIR" ]; then
 fi
 
 mkdir -p out
-echo -e "${YELLOW}building with: $DEFCONFIG${NC}"
+echo -e "${YELLOW}Building with: $DEFCONFIG${NC}"
 
 make O=out ARCH=arm64 $DEFCONFIG
 make O=out ARCH=arm64 olddefconfig
+
+echo -e "${BLUE}=== Verified effective .config flags ===${NC}"
+grep -E '^(CONFIG_LOCALVERSION=|CONFIG_KSU=|CONFIG_TCP_CONG_BBR=|CONFIG_DEFAULT_TCP_CONG=|CONFIG_NET_SCH_FQ=|CONFIG_DEFAULT_NET_SCH=|CONFIG_DEFAULT_IOSCHED=|CONFIG_TRANSPARENT_HUGEPAGE_|CONFIG_DEBUG_INFO|CONFIG_LTO|CONFIG_THINLTO|CONFIG_CFI_CLANG)' out/.config || true
 
 echo -e "\n${YELLOW}Starting compilation...${NC}\n"
 
@@ -94,15 +113,24 @@ MAKE_ARGS=(
 )
 
 make "${MAKE_ARGS[@]}" dtbo.img
-make "${MAKE_ARGS[@]}" Image
-    
+make "${MAKE_ARGS[@]}" Image 2>&1 | tee out/build-image.log
+
+if [ "$PREBUILT_MODE" -eq 0 ]; then
+    if grep -q "KernelSU/compat: anon_inode_getfile_secure found!" out/build-image.log; then
+        echo -e "${GREEN}[OK] Verified: sKernelSU built with anon_inode_getfile_secure!${NC}"
+    else
+        echo -e "${RED}[ERROR] sKernelSU did NOT detect anon_inode_getfile_secure!${NC}"
+        exit 1
+    fi
+fi
+
 if [ -f "$BOOT_DIR/Image" ]; then
     echo -e "${GREEN}Kernel Image found!${NC}"
-    
+
     if [ -d "$DTS_DIR" ]; then
         echo -e "${BLUE}Generating dtb from $DTS_DIR...${NC}"
         cat $(find "$DTS_DIR" -type f -name "*.dtb" | sort) > "$BOOT_DIR/dtb"
-        
+
         if [ -f "$BOOT_DIR/dtb" ]; then
             echo -e "${GREEN}dtb generated successfully!${NC}"
         else
@@ -126,10 +154,8 @@ if [ "$PREBUILT_MODE" -eq 1 ]; then
     echo -e "${BLUE}Instalando kernel headers...${NC}"
     make "${MAKE_ARGS[@]}" INSTALL_HDR_PATH="$PREBUILT_DIR/kernel-headers" headers_install
 
-    # Limpar arquivos de controle gerados pelo kbuild
-    find "$PREBUILT_DIR/kernel-headers" \( -name "..install.cmd" -o -name ".install" \) -delete 2>/dev/null
+    find "$PREBUILT_DIR/kernel-headers" \( -name "..install.cmd" -o -name ".install" \) -delete 2>/dev/null || true
 
-    # Copiar headers da pasta include para a raiz de kernel-headers para compatibilidade ampla
     if [ -d "$PREBUILT_DIR/kernel-headers/include" ]; then
         cp -rn "$PREBUILT_DIR/kernel-headers/include/"* "$PREBUILT_DIR/kernel-headers/" 2>/dev/null || true
     fi
@@ -144,23 +170,21 @@ if [ "$PREBUILT_MODE" -eq 1 ]; then
 else
     rm -rf AnyKernel3
     echo "[*] Cloning AnyKernel3 for $DEVICE"
-    git clone -q -b "$AK3_BRANCH" "$AK3_REPO" --depth=1 AnyKernel3 || exit 1
+    git clone -q -b "$AK3_BRANCH" "$AK3_REPO" --depth=1 AnyKernel3
+
+    sed -i "s/^kernel.string=.*/kernel.string=NightKernel ($DEVICE) by multi-forge/" AnyKernel3/anykernel.sh
 
     echo -e "Preparing zip...\n"
 
-    rm -rf *.zip
+    rm -f NightKernel-*.zip NightKernel-*.zip.sha256 aospksu-*.zip
     cp "$BOOT_DIR/dtbo.img" AnyKernel3/dtbo.img
     cp "$BOOT_DIR/Image" AnyKernel3/Image
     cp "$BOOT_DIR/dtb" AnyKernel3/dtb
 
-    cd AnyKernel3
-
-    zip -r9 "../$ZIPNAME" * -x .git README.md *placeholder
-    cd ..
+    (cd AnyKernel3 && zip -r9 "../$ZIPNAME" * -x .git README.md '*placeholder')
+    sha256sum "$ZIPNAME" > "${ZIPNAME}.sha256"
+    cat "${ZIPNAME}.sha256"
 fi
-
-git restore drivers/Kconfig
-git restore drivers/Makefile
 
 echo -e "\n${GREEN}Completed in $((SECONDS / 60)) minute(s) and $((SECONDS % 60)) second(s)!${NC}"
 if [ "$PREBUILT_MODE" -eq 1 ]; then
