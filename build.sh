@@ -61,7 +61,7 @@ trap cleanup_ksu_files EXIT
 
 rm -rf KernelSU drivers/kernelsu
 if [ "$PREBUILT_MODE" -eq 0 ]; then
-    echo -e "${YELLOW}Cloning patched sKernelSU ($KSU_REPO @ $KSU_BRANCH)...${NC}"
+    echo -e "${YELLOW}Cloning upstream sKernelSU ($KSU_REPO @ $KSU_BRANCH)...${NC}"
     git clone --depth=1 -b "$KSU_BRANCH" "$KSU_REPO" KernelSU
     ln -sf "../KernelSU/kernel" "drivers/kernelsu"
     grep -q "kernelsu" drivers/Makefile || printf "\nobj-\$(CONFIG_KSU) += kernelsu/\n" >> drivers/Makefile
@@ -90,7 +90,7 @@ make O=out ARCH=arm64 $DEFCONFIG
 make O=out ARCH=arm64 olddefconfig
 
 echo -e "${BLUE}=== Verified effective .config flags ===${NC}"
-grep -E '^(CONFIG_LOCALVERSION=|CONFIG_KSU=|CONFIG_TCP_CONG_BBR=|CONFIG_DEFAULT_TCP_CONG=|CONFIG_NET_SCH_FQ=|CONFIG_DEFAULT_NET_SCH=|CONFIG_DEFAULT_IOSCHED=|CONFIG_TRANSPARENT_HUGEPAGE_|CONFIG_DEBUG_INFO|CONFIG_LTO|CONFIG_THINLTO|CONFIG_CFI_CLANG)' out/.config || true
+grep -E '^(CONFIG_LOCALVERSION=|CONFIG_KSU=|CONFIG_TCP_CONG_BBR|CONFIG_DEFAULT_TCP_CONG=|CONFIG_NET_SCH_FQ=|CONFIG_NET_SCH_CAKE=|CONFIG_DEFAULT_NET_SCH=|CONFIG_DEFAULT_IOSCHED=|CONFIG_LRU_GEN|CONFIG_PROCESS_RECLAIM|CONFIG_SEC_DEBUG_SCHED_LOG|CONFIG_SCHED_STACK_END_CHECK|CONFIG_TRANSPARENT_HUGEPAGE_|CONFIG_DEBUG_INFO|CONFIG_LTO|CONFIG_THINLTO|CONFIG_CFI_CLANG)' out/.config || true
 
 echo -e "\n${YELLOW}Starting compilation...${NC}\n"
 
@@ -116,10 +116,11 @@ make "${MAKE_ARGS[@]}" dtbo.img
 make "${MAKE_ARGS[@]}" Image 2>&1 | tee out/build-image.log
 
 if [ "$PREBUILT_MODE" -eq 0 ]; then
-    if grep -q "KernelSU/compat: anon_inode_getfile_secure found!" out/build-image.log; then
-        echo -e "${GREEN}[OK] Verified: sKernelSU built with anon_inode_getfile_secure!${NC}"
+    if grep -q -- "-DKSU_HAS_ANON_INODE_GETFILE_SECURE" out/drivers/kernelsu/.ksu.o.cmd 2>/dev/null ||
+       grep -q "KernelSU/compat: anon_inode_getfile_secure found!" out/build-image.log; then
+        echo -e "${GREEN}[OK] Verified: sKernelSU built with KSU_HAS_ANON_INODE_GETFILE_SECURE!${NC}"
     else
-        echo -e "${RED}[ERROR] sKernelSU did NOT detect anon_inode_getfile_secure!${NC}"
+        echo -e "${RED}[ERROR] sKernelSU did NOT compile with KSU_HAS_ANON_INODE_GETFILE_SECURE!${NC}"
         exit 1
     fi
 fi
