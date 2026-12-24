@@ -2869,6 +2869,8 @@ hdd_is_key_install_required_for_ibss(eCsrEncryptionType encr_type)
  *
  * Return: 0 on success and errno on failure
  */
+extern bool wlan_powersave_enabled;
+
 static int hdd_change_sta_state_authenticated(struct hdd_adapter *adapter,
 						 struct csr_roam_info *roaminfo)
 {
@@ -2903,8 +2905,9 @@ static int hdd_change_sta_state_authenticated(struct hdd_adapter *adapter,
 	hdd_conn_set_authenticated(adapter, true);
 	hdd_objmgr_set_peer_mlme_auth_state(adapter->vdev, true);
 
-	if ((QDF_STA_MODE == adapter->device_mode) ||
-	    (QDF_P2P_CLIENT_MODE == adapter->device_mode)) {
+	if (wlan_powersave_enabled &&
+	    ((QDF_STA_MODE == adapter->device_mode) ||
+	     (QDF_P2P_CLIENT_MODE == adapter->device_mode))) {
 		sme_ps_enable_auto_ps_timer(hdd_ctx->mac_handle,
 					    adapter->vdev_id,
 					    timeout);

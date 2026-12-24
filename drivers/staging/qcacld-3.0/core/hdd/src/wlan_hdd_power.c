@@ -50,6 +50,7 @@
 #include <wlan_hdd_p2p.h>
 
 #include <linux/semaphore.h>
+#include <linux/moduleparam.h>
 #include <wlan_hdd_hostapd.h>
 
 #include <linux/inetdevice.h>
@@ -92,6 +93,9 @@
 #endif
 
 /* Type declarations */
+
+bool wlan_powersave_enabled;
+module_param(wlan_powersave_enabled, bool, 0644);
 
 #ifdef FEATURE_WLAN_DIAG_SUPPORT
 void hdd_wlan_suspend_resume_event(uint8_t state)
@@ -553,7 +557,7 @@ static void hdd_send_ps_config_to_fw(struct hdd_adapter *adapter)
 	hdd_ctx = WLAN_HDD_GET_CTX(adapter);
 	mac_ctx  = MAC_CONTEXT(hdd_ctx->mac_handle);
 
-	if (mac_ctx->usr_cfg_ps_enable)
+	if (wlan_powersave_enabled && mac_ctx->usr_cfg_ps_enable)
 		sme_ps_enable_disable(hdd_ctx->mac_handle, adapter->vdev_id,
 				      SME_PS_ENABLE);
 	else
@@ -1663,6 +1667,9 @@ int wlan_hdd_set_powersave(struct hdd_adapter *adapter,
 		hdd_err("hdd context is NULL");
 		return -EINVAL;
 	}
+
+	if (!wlan_powersave_enabled)
+		allow_power_save = false;
 
 	hdd_debug("Allow power save: %d", allow_power_save);
 	mac_handle = hdd_ctx->mac_handle;

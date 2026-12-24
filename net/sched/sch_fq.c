@@ -390,9 +390,21 @@ static int fq_enqueue(struct sk_buff *skb, struct Qdisc *sch,
 {
 	struct fq_sched_data *q = qdisc_priv(sch);
 	struct fq_flow *f;
+	u64 tstamp;
 
 	if (unlikely(sch->q.qlen >= sch->limit))
 		return qdisc_drop(skb, sch, to_free);
+
+	tstamp = (u64)ktime_to_ns(skb->tstamp);
+	if (unlikely(tstamp)) {
+		u64 now = ktime_get_ns();
+
+		/* Guard against CLOCK_REALTIME timestamps (e.g. SO_TIMESTAMP/netd)
+		 * or far-future timestamps (>10s horizon) freezing flows in 4.19 fq.
+		 */
+		if (tstamp > now + 10ULL * NSEC_PER_SEC)
+			skb->tstamp = 0;
+	}
 
 	f = fq_classify(skb, q);
 	if (unlikely(f->qlen >= q->flow_plimit && f != &q->internal)) {
