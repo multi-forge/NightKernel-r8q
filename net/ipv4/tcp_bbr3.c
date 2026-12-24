@@ -913,7 +913,7 @@ static void bbr3_update_gains(struct sock *sk)
 		bbr->cwnd_gain	 = bbr_param(sk, cwnd_gain);
 		if (bbr->cycle_idx == BBR_BW_PROBE_UP)
 			bbr->cwnd_gain =
-			  min(0x3FF, bbr->cwnd_gain + bbr_bw_probe_cwnd_gain);
+			  min(0x3FFU, bbr->cwnd_gain + bbr_bw_probe_cwnd_gain);
 		break;
 	case BBR_PROBE_RTT:
 		bbr->pacing_gain = BBR_UNIT;
