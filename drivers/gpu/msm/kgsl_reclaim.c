@@ -12,7 +12,9 @@
 #include "kgsl_reclaim.h"
 #include "kgsl_sharedmem.h"
 
+#ifdef CONFIG_PROCESS_RECLAIM
 static struct notifier_block kgsl_reclaim_nb;
+#endif
 static bool kgsl_reclaim;
 
 /*
@@ -195,6 +197,7 @@ ssize_t kgsl_proc_max_reclaim_limit_show(struct device *dev,
 	return scnprintf(buf, PAGE_SIZE, "%d\n", kgsl_reclaim_max_page_limit);
 }
 
+#ifdef CONFIG_PROCESS_RECLAIM
 static void kgsl_release_page_vec(struct pagevec *pvec)
 {
 	check_move_unevictable_pages(pvec->pages, pvec->nr);
@@ -326,6 +329,7 @@ done:
 	kgsl_process_private_put(process);
 	return NOTIFY_OK;
 }
+#endif /* CONFIG_PROCESS_RECLAIM */
 
 void kgsl_reclaim_proc_private_init(struct kgsl_process_private *process)
 {
@@ -340,6 +344,7 @@ void kgsl_reclaim_proc_private_init(struct kgsl_process_private *process)
 
 int kgsl_reclaim_init(struct kgsl_device *device)
 {
+#ifdef CONFIG_PROCESS_RECLAIM
 	if (!(device->flags & KGSL_FLAG_PROCESS_RECLAIM))
 		return 0;
 
@@ -347,9 +352,14 @@ int kgsl_reclaim_init(struct kgsl_device *device)
 
 	kgsl_reclaim_nb.notifier_call = kgsl_reclaim_callback;
 	return proc_reclaim_notifier_register(&kgsl_reclaim_nb);
+#else
+	return 0;
+#endif
 }
 
 void kgsl_reclaim_close(void)
 {
+#ifdef CONFIG_PROCESS_RECLAIM
 	proc_reclaim_notifier_unregister(&kgsl_reclaim_nb);
+#endif
 }
