@@ -32,8 +32,8 @@ done
 # ===== AnyKernel3 & KernelSU =====
 AK3_REPO="https://github.com/doubledashdot/AnyKernel3"
 AK3_BRANCH="$DEVICE-ksu"
-KSU_REPO="https://github.com/multi-forge/sKernelSU"
-KSU_BRANCH="fix/anon-inode-getfile-secure"
+KSU_REPO="https://github.com/doubledashdot/sKernelSU"
+KSU_BRANCH="master"
 
 ZIPNAME="NightKernel-${DEVICE}-$(date '+%Y%m%d').zip"
 TC_DIR="$(pwd)/tc/clang"
